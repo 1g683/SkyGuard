@@ -43,33 +43,29 @@ def train_model(model, dataloaders, device, criterion, optimizer, scheduler, tim
         print('-' * 10)
         epoch_start_time = time.time()
 
-        # Each epoch has a training and validation phase
         for phase in ['train', 'val']:
             if phase == 'train':
-                model.train()  # Set model to training mode
+                model.train()  
             else:
-                model.eval()   # Set model to evaluate mode
+                model.eval()   
 
             running_loss = 0.0
             running_corrects = 0
             Siamese_acc = {'TP':0, 'TN':0, 'FP':0, 'FN':0}
 
-            # Iterate over data.
             for i_batch, sample_batched in enumerate(dataloaders[phase]):
                 A = sample_batched['A'].to(device)
                 B = sample_batched['B'].to(device)
                 labels = sample_batched['label'].to(device)
 
-                # zero the parameter gradients
                 optimizer.zero_grad()
 
-                # forward, track history if only in train
                 with torch.set_grad_enabled(phase == 'train'):
                     outputs = model(A, B)
                     loss = criterion(outputs, labels)
                     if model.__class__.__name__ in ['SiameseEfficientNet', 'SiameseResNet', 'SiameseSqueezeNet', 'SiameseViTNet', 'SiameseMobileNet']:
                         dist = F.pairwise_distance(outputs[0], outputs[1])
-                        preds = (dist.cpu().data.numpy()[:, np.newaxis] > 2)*1
+                        preds = (dist.cpu().data.numpy()[:, np.newaxis] > 1.7)*1
                         Siamese_acc['TP'] += np.sum(np.logical_and(labels.cpu().data.numpy()==preds, preds==1))
                         Siamese_acc['TN'] += np.sum(np.logical_and(labels.cpu().data.numpy()==preds, preds==0))
                         Siamese_acc['FP'] += np.sum(np.logical_and(labels.cpu().data.numpy()!=preds, preds==1))
@@ -77,16 +73,13 @@ def train_model(model, dataloaders, device, criterion, optimizer, scheduler, tim
                     else:
                         preds = (outputs.cpu().data.numpy() > 0.5) * 1
 
-                    # backward + optimize only if in training phase
                     if phase == 'train':
                         loss.backward()
                         optimizer.step()
 
-                # statistics
                 running_loss += loss.item() * sample_batched['A'].size(0)
                 running_corrects += torch.sum(torch.from_numpy(preds) == labels.cpu().long())
 
-                # For DEBUG
                 print("batch:%d/%d, loss:%.4f" % (i_batch, len(dataloaders[phase]), loss.item() * sample_batched['A'].size(0)), end='  |  ', flush=True)
                 def rs(s):
                     return " ".join(str(s).replace('\n', ' ').split())
@@ -97,7 +90,6 @@ def train_model(model, dataloaders, device, criterion, optimizer, scheduler, tim
                         data_str = ('%s, %s, %s' % (rs(outputs.cpu().data), rs(preds), rs(labels.cpu().data)))
                     print(data_str)
 
-                # save memory to avoid memory usage exceeds limitation
                 del A, B, outputs, loss, labels
                 gc.collect()
 
@@ -112,7 +104,6 @@ def train_model(model, dataloaders, device, criterion, optimizer, scheduler, tim
                     Siamese_acc['TN']/(Siamese_acc['TN']+Siamese_acc['FP']),), end=' | ')
             print('\n{} Loss: {:.4f} Acc: {:.4f}'.format( phase, epoch_loss, epoch_acc))
 
-            # deep copy the model
             if phase == 'val' and epoch_acc > best_acc:
                 best_acc = epoch_acc
                 best_model_wts = copy.deepcopy(model.state_dict())
@@ -132,15 +123,12 @@ def train_model(model, dataloaders, device, criterion, optimizer, scheduler, tim
     print("All Train Losses:", train_losses)
     print("All Val Losses:", val_losses)
 
-    # save model
     torch.save(best_model_wts, os.path.join(config.MODEL_DIR, '%s_%s_best.pth'%(opt.model, time_str)))
 
-    # load best model weights and return
     model.load_state_dict(best_model_wts)
     return model
 
 if __name__ == '__main__':
-    # Initilization models and data
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
     print(device)
 
@@ -159,7 +147,7 @@ if __name__ == '__main__':
     
     model.to(device)
     optimizer = optim.SGD(model.parameters(), lr=opt.lr, momentum=0.9)
-    lr_scheduler = lr_scheduler.StepLR(optimizer, step_size=opt.step, gamma=0.1) # Decay LR by a factor of 0.1 every opt.step epochs
+    lr_scheduler = lr_scheduler.StepLR(optimizer, step_size=opt.step, gamma=0.1) 
     criterion = net.ContrastiveLoss(margin=opt.margin)
     if opt.model == 'SiameseViTNet':
         image_datasets = {
@@ -183,7 +171,6 @@ if __name__ == '__main__':
     time_str = datetime.datetime.now().strftime("%Y-%m-%d-%H-%M")
     print(model.__class__.__name__, 'is created at:', time_str)
 
-    # Training
     print(model)
     model = train_model(model, dataloaders, device,
                         criterion, optimizer, lr_scheduler, time_str,
